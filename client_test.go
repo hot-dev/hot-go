@@ -186,6 +186,35 @@ func TestAPIErrorIsStructured(t *testing.T) {
 	if apiErr.Message != "Bad token" {
 		t.Errorf("Message = %q", apiErr.Message)
 	}
+	if apiErr.EventID != "" {
+		t.Errorf("EventID = %q, want empty", apiErr.EventID)
+	}
+}
+
+func TestAPIErrorPreservesEventID(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(t, w, map[string]any{
+			"error": map[string]any{
+				"code":       "internal_error",
+				"message":    "Event delivery could not be confirmed.",
+				"request_id": "req_456",
+				"event_id":   "019d0000-0000-7000-8000-000000000001",
+			},
+		})
+	}))
+
+	_, err := client.Events.Publish(context.Background(), map[string]any{
+		"event_type": "order:created",
+		"event_data": map[string]any{},
+	})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected *APIError, got %v", err)
+	}
+	if apiErr.StatusCode != 500 || apiErr.EventID != "019d0000-0000-7000-8000-000000000001" {
+		t.Errorf("APIError = %+v", apiErr)
+	}
 }
 
 func TestRetries429WithRetryAfter(t *testing.T) {

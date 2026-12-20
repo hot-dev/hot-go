@@ -24,7 +24,10 @@ type APIError struct {
 	// RetryAfter is the server-suggested retry delay in seconds, from the
 	// error body or Retry-After header. Zero when the server sent none.
 	RetryAfter int
-	Headers    http.Header
+	// EventID is the generated event ID returned on uncertain publish failures
+	// so callers can retry POST /v1/events idempotently. Empty when absent.
+	EventID string
+	Headers http.Header
 	// ErrorBody is the raw "error" object from the response body, if any.
 	ErrorBody map[string]any
 }
@@ -68,6 +71,9 @@ func parseAPIError(statusCode int, body []byte, headers http.Header) *APIError {
 	}
 	if requestID := errObj["request_id"]; requestID != nil {
 		apiErr.RequestID = fmt.Sprint(requestID)
+	}
+	if eventID := errObj["event_id"]; eventID != nil {
+		apiErr.EventID = fmt.Sprint(eventID)
 	}
 	return apiErr
 }
