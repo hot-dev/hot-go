@@ -1446,7 +1446,7 @@ func TestUnitResourcesRoundTrip(t *testing.T) {
 	must("ServiceKeys.List", err)
 	_, err = client.ServiceKeys.Get(ctx, "sk1")
 	must("ServiceKeys.Get", err)
-	_, err = client.ServiceKeys.Update(ctx, "sk1", map[string]any{"description": "sk2"})
+	_, err = client.ServiceKeys.Update(ctx, "sk1", map[string]any{"metadata": map[string]any{"team": "sk2"}})
 	must("ServiceKeys.Update", err)
 	must("ServiceKeys.Revoke", client.ServiceKeys.Revoke(ctx, "sk1"))
 	_, err = client.ServiceKeys.RevokeAll(ctx)

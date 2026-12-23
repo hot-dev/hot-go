@@ -130,7 +130,31 @@ several tasks, call `Tasks.Wait` for each one (for example in goroutines).
 
 `SubscribeWithEvent` sends its publishing request again only when the server
 cannot have published the event (a 429 or 503 response, or a connection that
-never opened), so a retry never publishes twice.
+never opened), so a retry never publishes twice. To resend it after any lost
+connection or 5xx, give the event an ID of your own (a UUID) and set
+`RetryPublish`:
+
+```go
+body := map[string]any{
+	"event_type": "order:created",
+	"event_data": map[string]any{"order": 42},
+	"event_id":   "0f8fad5b-d9cb-469f-a165-70867728950e", // new for each event
+}
+opts := &hot.SubscribeWithEventOptions{RetryPublish: true}
+for event, err := range client.Streams.SubscribeWithEvent(ctx, body, opts) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(event.Type())
+}
+```
+
+The server returns the first request's event and stream and publishes nothing
+new. A different event with the same ID fails with 409 `event_id_conflict`.
+
+**Do not set `RetryPublish` against Hot 3.0.27 or older.** Those servers ignore
+`event_id` on this request, so a resend can publish the event twice. On 3.0.27,
+`Events.Publish` does honor it.
 
 ## Errors
 
@@ -168,6 +192,10 @@ returned as-is. `Config.Timeout` bounds each JSON request. Uploads, downloads
 and other raw requests are never retried; streams follow the waiter policy
 above.
 
+Hot servers newer than 3.0.27 reject input that older ones ignored: an unknown
+field when creating or changing a session, service key or API key is a 422, and
+an unknown `status`, `type` or `time_range` in `Runs.List` is a 400.
+
 ## Resources
 
 `Client` mirrors the Hot API resources:
@@ -180,11 +208,11 @@ above.
 - `client.Files` — upload, download, list, and delete files (including multipart uploads)
 - `client.Blobs` — download the raw bytes of a large payload spilled to blob storage (environment API key only)
 - `client.Projects` — create, list, update, activate, deactivate, and delete projects
-- `client.Builds` — upload, download, deploy, and look up live/deployed builds
+- `client.Builds` — upload (the hash is the file's SHA-256 or the bundle's manifest hash), download, deploy, and look up live/deployed builds
 - `client.Context` — manage encrypted project context variables
 - `client.Domains` — register, verify, list, and delete custom domains
 - `client.Sessions` — create and revoke scoped sessions
-- `client.ServiceKeys` — create and revoke scoped service keys
+- `client.ServiceKeys` — create and revoke scoped service keys; an update changes `metadata` only (null clears it)
 - `client.Org` — view this environment's usage against the account's limits
 - `client.Env` — read environment info, subscribe to environment events, and purge call traces
 - `client.Orgs` — with an org API key: provision sub-organizations and environments, mint org and environment API keys, read account usage, purge call traces, and manage projects, builds and context in an environment with `client.Orgs.Env(orgID, envID)`

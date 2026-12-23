@@ -162,7 +162,8 @@ func (r *reconnector) next(ctx context.Context, c connection, ended string) erro
 // retryableBeforePublish reports whether a subscribe-with-event request may
 // be sent again: only when the server cannot have published the event (it
 // refused the request with 429 or 503, or the connection never opened).
-// Other failures may follow a publish, and a retry would publish twice.
+// Other failures may follow a publish, and a retry would publish twice unless
+// the body has an event_id (see SubscribeWithEventOptions.RetryPublish).
 func retryableBeforePublish(err error) bool {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {

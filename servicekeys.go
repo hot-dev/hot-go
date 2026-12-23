@@ -35,7 +35,9 @@ func (r *ServiceKeysResource) Get(ctx context.Context, serviceKeyID string) (map
 	return dataObject(envelope), nil
 }
 
-// Update patches a service key.
+// Update replaces a service key's "metadata", the only field that can change.
+// Leave metadata out to keep it, or set it to nil to clear it. Hot 3.0.27 and
+// older clear it in both cases.
 func (r *ServiceKeysResource) Update(ctx context.Context, serviceKeyID string, body map[string]any) (map[string]any, error) {
 	keySeg, err := encSegment("service_key_id", serviceKeyID)
 	if err != nil {
