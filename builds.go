@@ -19,7 +19,9 @@ type BuildUpload struct {
 	File io.Reader
 	// Filename names the multipart file part. Defaults to "build".
 	Filename string
-	// Hash is the build content hash. Required.
+	// Hash is the file's SHA-256 in hex, with or without a "sha256:" prefix,
+	// or the hash recorded in the bundle's manifest. Required. Any other value
+	// fails with 400 build_hash_mismatch; Hot 3.0.27 and older do not check it.
 	Hash string
 	// BuildID optionally pins the build id.
 	BuildID string

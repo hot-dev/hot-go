@@ -40,7 +40,8 @@ func (r *RunsResource) List(ctx context.Context, query url.Values) (map[string]a
 	return r.transport.requestJSON(ctx, "GET", "/runs", nil, query)
 }
 
-// Stats returns aggregate run statistics.
+// Stats returns run counts: total_runs and one per status. Hot 3.0.27 and
+// older leave out pending_retry.
 func (r *RunsResource) Stats(ctx context.Context) (map[string]any, error) {
 	envelope, err := r.transport.requestJSON(ctx, "GET", "/runs/stats", nil, nil)
 	if err != nil {

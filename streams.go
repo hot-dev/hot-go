@@ -2,6 +2,7 @@ package hot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"iter"
 	"net/url"
@@ -67,6 +68,16 @@ type SubscribeWithEventOptions struct {
 	// stream makes up to MaxAttempts + 1 consecutive failing connections).
 	// Defaults to 5.
 	MaxAttempts int
+	// RetryPublish also sends the publishing request again when it fails
+	// before the server confirms the event: a lost connection, a 408 or any
+	// 5xx. By default only a 429, a 503 or a connection that never opened is
+	// retried, because the event may already be published.
+	//
+	// It needs an "event_id" in the body, which makes the server return the
+	// first request's event instead of publishing another. Hot 3.0.27 and
+	// older ignore event_id on this request, so there a resend can publish
+	// the event twice. It has no effect with DisableReconnect.
+	RetryPublish bool
 }
 
 // WaitForRunResultOptions carries optional parameters for WaitForRunResult.
@@ -138,7 +149,9 @@ func (r *StreamsResource) WaitForRunResult(ctx context.Context, streamID, eventI
 // shows a scheduled retry ends the iteration only if no retry run appears
 // within 5 seconds. Replayed run:start and final terminal events are deduped
 // by run_id; stream:data chunks are not replayed and may be lost across a
-// reconnect. Reconnects follow the policy described on Runs.Wait.
+// reconnect. Reconnects follow the policy described on Runs.Wait. To also
+// resend the publishing request after a lost connection, see
+// SubscribeWithEventOptions.RetryPublish.
 func (r *StreamsResource) SubscribeWithEvent(ctx context.Context, body map[string]any, opts *SubscribeWithEventOptions) iter.Seq2[StreamEvent, error] {
 	options := SubscribeWithEventOptions{}
 	if opts != nil {
@@ -146,8 +159,22 @@ func (r *StreamsResource) SubscribeWithEvent(ctx context.Context, body map[strin
 	}
 	query := projectQuery(options.Project)
 
+	var request any = body
+	if options.RetryPublish {
+		if id := body["event_id"]; id == nil || id == "" {
+			return errorStream(errors.New("hot: RetryPublish needs an event_id in the SubscribeWithEvent body"))
+		}
+		// Encode once: every attempt must send the same event, and a body that
+		// cannot be encoded is not worth retrying.
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return errorStream(err)
+		}
+		request = json.RawMessage(encoded)
+	}
+
 	if options.DisableReconnect {
-		return r.transport.stream(ctx, "POST", "/streams/subscribe-with-event", body, query)
+		return r.transport.stream(ctx, "POST", "/streams/subscribe-with-event", request, query)
 	}
 
 	return func(yield func(StreamEvent, error) bool) {
@@ -163,7 +190,7 @@ func (r *StreamsResource) SubscribeWithEvent(ctx context.Context, body map[strin
 			grace.sync(tracker)
 			var source iter.Seq2[StreamEvent, error]
 			if streamID == "" {
-				source = r.transport.stream(connCtx, "POST", "/streams/subscribe-with-event", body, query)
+				source = r.transport.stream(connCtx, "POST", "/streams/subscribe-with-event", request, query)
 			} else {
 				source = r.Subscribe(connCtx, streamID, &StreamOptions{Project: options.Project})
 			}
@@ -236,10 +263,11 @@ func (r *StreamsResource) SubscribeWithEvent(ctx context.Context, body map[strin
 				if conn.err == nil {
 					conn.err = errors.New("hot: stream ended before event:published was received")
 				}
-				if !retryableBeforePublish(conn.err) {
+				if !options.RetryPublish && !retryableBeforePublish(conn.err) {
 					yield(nil, conn.err)
 					return
 				}
+				conn = connection{err: conn.err} // nothing confirmed, so no progress
 			}
 			if err := reconnect.next(ctx, conn, "hot: stream ended before the published event's run completed"); err != nil {
 				yield(nil, err)

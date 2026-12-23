@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -460,6 +461,79 @@ func TestSubscribeWithEventRetriesPublishOnlyWhenSafe(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+}
+
+func TestRetryPublishResendsTheSameEvent(t *testing.T) {
+	fastBackoff(t)
+	body := map[string]any{"event_type": "x", "event_data": map[string]any{"n": 1}, "event_id": "0f8fad5b-d9cb-469f-a165-70867728950e"}
+	drop := func(w http.ResponseWriter) { // the connection dies without a response
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}
+	status := func(code int) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { w.WriteHeader(code) }
+	}
+	empty := func(w http.ResponseWriter) { writeSSE(t, w) }
+	confirm := func(w http.ResponseWriter) {
+		writeSSE(t, w, publishedEvent, `{"type":"run:stop","run":{"run_id":"r1","event_id":"e1","result":"done"}}`)
+	}
+
+	for name, tc := range map[string]struct {
+		opts    SubscribeWithEventOptions
+		steps   []func(http.ResponseWriter)
+		posts   int
+		succeed bool
+	}{
+		"until confirmed":       {SubscribeWithEventOptions{RetryPublish: true}, []func(http.ResponseWriter){drop, status(500), empty, confirm}, 4, true},
+		"not on a conflict":     {SubscribeWithEventOptions{RetryPublish: true}, []func(http.ResponseWriter){status(409)}, 1, false},
+		"at most MaxAttempts":   {SubscribeWithEventOptions{RetryPublish: true, MaxAttempts: 1}, []func(http.ResponseWriter){drop, drop}, 2, false},
+		"off: lost connection":  {SubscribeWithEventOptions{}, []func(http.ResponseWriter){drop}, 1, false},
+		"off: ended too early":  {SubscribeWithEventOptions{}, []func(http.ResponseWriter){empty}, 1, false},
+		"off: server error 500": {SubscribeWithEventOptions{}, []func(http.ResponseWriter){status(500)}, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var bodies []string
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				bodies = append(bodies, string(sent))
+				n := len(bodies)
+				mu.Unlock()
+				if n > len(tc.steps) {
+					t.Errorf("unexpected request %d", n)
+					return
+				}
+				tc.steps[n-1](w)
+			}))
+			var err error
+			for _, streamErr := range client.Streams.SubscribeWithEvent(context.Background(), body, &tc.opts) {
+				err = streamErr
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(bodies) != tc.posts || (err == nil) != tc.succeed {
+				t.Fatalf("requests = %d, want %d; err = %v", len(bodies), tc.posts, err)
+			}
+			for _, sent := range bodies {
+				if sent != bodies[0] || !strings.Contains(sent, body["event_id"].(string)) {
+					t.Fatalf("bodies differ: %v", bodies)
+				}
+			}
+		})
+	}
+}
+
+func TestRetryPublishNeedsAnEventID(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request: %s", r.URL.Path)
+	}))
+	_, err := collectEvents(t, client, &SubscribeWithEventOptions{RetryPublish: true})
+	if err == nil || !strings.Contains(err.Error(), "event_id") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
