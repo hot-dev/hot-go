@@ -6,6 +6,8 @@ package hot
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -248,5 +250,47 @@ func TestIntegrationWaitersFollowRetriedRuns(t *testing.T) {
 	}
 	if final.Type() != "run:stop" || final.RunStatus() != "succeeded" {
 		t.Fatalf("last event = %v, want the retry run's run:stop", final)
+	}
+}
+
+func TestIntegrationCancelRun(t *testing.T) {
+	client := integrationClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	runID := ""
+	for event, err := range client.Streams.SubscribeWithEvent(ctx, map[string]any{
+		"event_type": "sdk:slow",
+		"event_data": map[string]any{},
+	}, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if event.Type() == "run:start" {
+			run, _ := event["run"].(map[string]any)
+			runID, _ = run["run_id"].(string)
+			break
+		}
+	}
+	if runID == "" {
+		t.Fatal("no run:start observed")
+	}
+
+	if _, err := client.Runs.Cancel(ctx, runID, map[string]any{"reason": "sdk fixture cancel"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := client.Runs.Wait(ctx, runID, &WaitForRunOptions{Timeout: 30 * time.Second})
+	var ended *RunWaitError
+	if !errors.As(err, &ended) || ended.Run["status"] != "cancelled" {
+		t.Fatalf("err = %v, want a cancelled run", err)
+	}
+	if result := fmt.Sprint(ended.Run["result"]); !strings.Contains(result, "sdk fixture cancel") {
+		t.Errorf("result = %s, want the reason in it", result)
+	}
+
+	_, err = client.Runs.Cancel(ctx, runID, nil)
+	var refused *APIError
+	if !errors.As(err, &refused) || refused.StatusCode != 409 || refused.Code != "run_not_active" {
+		t.Errorf("err = %v, want 409 run_not_active", err)
 	}
 }

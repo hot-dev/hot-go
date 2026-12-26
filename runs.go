@@ -63,6 +63,27 @@ func (r *RunsResource) Get(ctx context.Context, runID string) (map[string]any, e
 	return dataObject(envelope), nil
 }
 
+// Cancel asks for a run to stop and returns the run as it is now. body may be
+// nil or {"reason": "..."} (at most 500 characters), which becomes part of the
+// run's result.
+//
+// A running one stops shortly after, so the returned status is usually still
+// "running"; Wait returns a *RunWaitError once it is "cancelled". One that
+// waits for its next retry is cancelled at once. A run that has already ended
+// returns an *APIError with status 409 and code "run_not_active". Needs Hot
+// 3.0.30 or newer.
+func (r *RunsResource) Cancel(ctx context.Context, runID string, body map[string]any) (map[string]any, error) {
+	runSeg, err := encSegment("run_id", runID)
+	if err != nil {
+		return nil, err
+	}
+	envelope, err := r.transport.requestJSON(ctx, "POST", "/runs/"+runSeg+"/cancel", body, nil)
+	if err != nil {
+		return nil, err
+	}
+	return dataObject(envelope), nil
+}
+
 // Subscribe yields durable run:update snapshots until the run is terminal.
 func (r *RunsResource) Subscribe(ctx context.Context, runID string) iter.Seq2[StreamEvent, error] {
 	runSeg, err := encSegment("run_id", runID)
