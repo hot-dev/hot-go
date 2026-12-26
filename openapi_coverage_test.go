@@ -68,6 +68,7 @@ var coverage = map[string]string{
 	"GET /v1/runs/{run_id}":             "Runs.Get",
 	"GET /v1/runs/{run_id}/subscribe":   "Runs.Subscribe",
 	"DELETE /v1/runs/{run_id}/calls":    "Runs.PurgeCalls",
+	"POST /v1/runs/{run_id}/cancel":     "Runs.Cancel",
 	"GET /v1/tasks/{task_id}":           "Tasks.Get",
 	"GET /v1/tasks/{task_id}/subscribe": "Tasks.Subscribe",
 

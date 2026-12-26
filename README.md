@@ -203,7 +203,7 @@ an unknown `status`, `type` or `time_range` in `Runs.List` is a 400.
 - `client.Status(ctx)` — call the public `GET /status` health endpoint without sending an `Authorization` header
 - `client.Events` — publish (optionally passing a caller-supplied `event_id` for idempotent publishing), list, get, inspect event runs, and call Hot functions with `CallHot(ctx, fn, args, opts)`
 - `client.Streams` — subscribe to run and task updates, wait for run results, publish events atomically (reconnects automatically across the 5-minute subscription limit; set `DisableReconnect` to opt out), and purge a stream's call traces
-- `client.Runs` — list, inspect, subscribe to, wait for, and purge call traces of durable runs
+- `client.Runs` — list, inspect, cancel (`Cancel(ctx, runID, body)`, Hot 3.0.30+), subscribe to, wait for, and purge call traces of durable runs
 - `client.Tasks` — get, subscribe to, and wait for durable background tasks
 - `client.Files` — upload, download, list, and delete files (including multipart uploads)
 - `client.Blobs` — download the raw bytes of a large payload spilled to blob storage (environment API key only)

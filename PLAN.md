@@ -47,7 +47,7 @@ reconnect.go    — shared durable waiter reconnect policy & runTracker
 streams.go      — Subscribe / SubscribePost / SubscribeWithEvent (iter.Seq2), WaitForRunResult
 blobs.go, builds.go, contextvars.go, domains.go, env.go, events.go, files.go,
 org.go, orgs.go, projects.go, runs.go, servicekeys.go, sessions.go, tasks.go
-                — 16 resource namespaces (+ Client.Status), 85 OpenAPI operations
+                — 16 resource namespaces (+ Client.Status), 86 OpenAPI operations
 ```
 
 Behavioral contract to preserve:
